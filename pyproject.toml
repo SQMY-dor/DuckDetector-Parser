@@ -1,0 +1,23 @@
+[project]
+name = "duckdetector-parser"
+version = "1.0.0"
+description = "Parse blind watermarks and QR codes from Duck Detector screenshots to extract device information."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "opencv-python>=4.10.0",
+    "pyzbar>=0.1.9",
+    "pytesseract>=0.3.13",
+    "Pillow>=11.0.0",
+    "numpy>=2.0.0",
+]
+
+[project.scripts]
+duckparse = "duckparse.cli:main"
+
+[build-system]
+requires = ["setuptools>=75.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

@@ -1,0 +1,109 @@
+# Copyright (C) 2026 Duck Apps Contributor
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+name: Build & Release Parser
+
+on:
+  push:
+    branches: [main, master]
+    tags: ["*"]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install lint tools
+        run: pip install ruff pyright
+
+      - name: Ruff check
+        run: ruff check src/
+
+      - name: Pyright type check
+        run: pyright src/
+
+  build:
+    needs: lint
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install system deps
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libzbar0
+
+      - name: Install Python deps
+        run: pip install build
+
+      - name: Build wheel
+        run: python -m build --wheel
+
+      - name: Determine wheel path
+        id: wheel
+        run: |
+          wheel=$(ls dist/*.whl | head -1)
+          echo "path=${wheel}" >> "$GITHUB_OUTPUT"
+          echo "name=$(basename ${wheel})" >> "$GITHUB_OUTPUT"
+
+      - name: Upload wheel artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.wheel.outputs.name }}
+          path: ${{ steps.wheel.outputs.path }}
+          if-no-files-found: error
+
+      - name: Resolve release tag
+        if: github.event_name != 'pull_request'
+        id: release_tag
+        run: |
+          if [[ "${GITHUB_REF_TYPE}" = "tag" ]]; then
+            echo "tag=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "name=DuckDetector Parser ${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+            echo "prerelease=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag=nightly" >> "$GITHUB_OUTPUT"
+            echo "name=Nightly Build" >> "$GITHUB_OUTPUT"
+            echo "prerelease=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push wheel to GitHub Release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.release_tag.outputs.tag }}
+          name: ${{ steps.release_tag.outputs.name }}
+          prerelease: ${{ steps.release_tag.outputs.prerelease }}
+          overwrite_files: true
+          files: |
+            ${{ steps.wheel.outputs.path }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
